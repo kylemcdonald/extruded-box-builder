@@ -1,18 +1,18 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 
-// Blind Self Portrait pedestal study
+// General-purpose extruded box builder.
 // All geometry is authored in millimetres: 1 Three.js unit = 1 mm.
 
-const NOMINAL = Object.freeze({ width: 420, depth: 360, height: 516 });
+const NOMINAL = Object.freeze({ width: 300, depth: 400, extrusionLength: 500 });
 const ALUMINUM_DENSITY = 2700; // kg/m³
 
 // Four vertical 30-series T-slot posts carry the top and accept panel screws
 // in roll-in T-nuts. Both center-bore ends use MISUMI's M8, 24 mm-deep end
 // taps for the countersunk top screws and M8 threaded feet.
 const CONNECTION = Object.freeze({
-  slotWidth: 8,
   slotDepth: 5,
   topHoleRadius: 4.5, // Ø9 mm normal clearance for M8
   topScrewLength: 20,
@@ -21,26 +21,21 @@ const CONNECTION = Object.freeze({
 });
 
 const params = {
-  width: 420,
-  depth: 360,
-  height: 516,
+  width: 300,
+  depth: 400,
+  extrusionLength: 500,
   topThickness: 6,
   panelThickness: 3,
-  // Transcribed from the blue spline in the supplied v2 "modified-again"
-  // top-plate DXF. The long axis runs along Z (pedestal depth), not X.
-  slotWidth: 40,
-  slotLength: 150,
-  slotRadius: 20,
-  slotX: 42,
-  slotZ: 0,
   profileSize: 30,
   profileLinearMass: 0.9, // kg/m; replace with the selected 3030 vendor value
   footHeight: 10,
-  cncWidth: 420,
-  cncDepth: 360,
-  cncHeight: 180,
+  panelBoltsPerEdge: 4,
   acmArealMass: 3.8,
 };
+
+function totalHeight() {
+  return params.footHeight + params.extrusionLength + params.topThickness;
+}
 
 const state = {
   mode: 'assembled',
@@ -48,11 +43,9 @@ const state = {
   projection: 'perspective',
   explosion: 0.65,
   dimensions: true,
-  transparent: false,
   wireframe: false,
   engineering: true,
   raw: false,
-  showCnc: true,
 };
 
 const viewport = document.querySelector('#viewport');
@@ -123,12 +116,12 @@ let assembledRoot = new THREE.Group();
 let packedRoot = new THREE.Group();
 let dimensionRoot = new THREE.Group();
 let engineeringRoot = new THREE.Group();
-let cncRoot = new THREE.Group();
 let materials = {};
 let explodedItems = [];
 let materialMeshes = [];
 let packedEnvelope = { width: 0, height: 0, thickness: 0 };
 let bomRows = [];
+let extrusionProfileShapes = null;
 
 scene.add(modelRoot);
 
@@ -142,7 +135,6 @@ function createMaterials() {
     hardware: new THREE.MeshStandardMaterial({ color: 0x27363a, roughness: 0.3, metalness: 0.82 }),
     insert: new THREE.MeshStandardMaterial({ color: 0xb58a4c, roughness: 0.35, metalness: 0.7 }),
     rubber: new THREE.MeshStandardMaterial({ color: 0x202629, roughness: 0.92, metalness: 0 }),
-    cnc: new THREE.MeshPhysicalMaterial({ color: 0x438dc9, transparent: true, opacity: 0.2, roughness: 0.48, metalness: 0.05, depthWrite: false }),
     warning: new THREE.MeshStandardMaterial({ color: 0xef6f3b, emissive: 0x5a1704, emissiveIntensity: 0.28, roughness: 0.5 }),
     pouch: new THREE.MeshPhysicalMaterial({ color: 0x7f9398, transparent: true, opacity: 0.58, roughness: 0.7, depthWrite: false }),
   };
@@ -156,41 +148,10 @@ function tagMaterial(mesh, type) {
   return mesh;
 }
 
-function roundedRectPath(cx, cy, width, height, radius) {
-  const x0 = cx - width / 2;
-  const x1 = cx + width / 2;
-  const y0 = cy - height / 2;
-  const y1 = cy + height / 2;
-  const r = Math.min(radius, width / 2, height / 2);
-  const path = new THREE.Path();
-  // Counter-clockwise path: opposite winding to the outer plate shape.
-  path.moveTo(x0 + r, y0);
-  path.lineTo(x1 - r, y0);
-  path.quadraticCurveTo(x1, y0, x1, y0 + r);
-  path.lineTo(x1, y1 - r);
-  path.quadraticCurveTo(x1, y1, x1 - r, y1);
-  path.lineTo(x0 + r, y1);
-  path.quadraticCurveTo(x0, y1, x0, y1 - r);
-  path.lineTo(x0, y0 + r);
-  path.quadraticCurveTo(x0, y0, x0 + r, y0);
-  path.closePath();
-  return path;
-}
-
-function slotPlanDimensions() {
-  const widthX = Math.max(0.1, params.slotWidth);
-  const depthZ = Math.max(0.1, params.slotLength);
-  return {
-    widthX,
-    depthZ,
-    radius: Math.max(0, Math.min(params.slotRadius, widthX / 2, depthZ / 2)),
-  };
-}
-
 function topHolePositions() {
   // One M8 hole over the center of each 3030 post. At the nominal dimensions
-  // the centers are 18 mm from both adjacent exterior edges: 3 mm panel skin
-  // plus half of the 30 mm profile.
+  // the centers are 18 mm from both adjacent exterior edges: the configured
+  // panel thickness plus half of the configured profile size.
   const inset = params.panelThickness + params.profileSize / 2;
   const holes = [];
   for (const sx of [-1, 1]) {
@@ -209,8 +170,6 @@ function createTopGeometry() {
   shape.lineTo(params.width / 2, -params.depth / 2);
   shape.closePath();
 
-  const slot = slotPlanDimensions();
-  shape.holes.push(roundedRectPath(params.slotX, -params.slotZ, slot.widthX, slot.depthZ, slot.radius));
   for (const [x, z] of topHolePositions()) {
     const hole = new THREE.Path();
     hole.absellipse(x, -z, CONNECTION.topHoleRadius, CONNECTION.topHoleRadius, 0, Math.PI * 2, false);
@@ -282,7 +241,7 @@ function addScrew(position, axis, outwardSign, explodeVector, topAttachment = fa
   const headDepth = topAttachment ? 1.25 : 2.4;
   const shaftRadius = topAttachment ? 4.05 : 2.55;
   // The top uses a tapered countersunk head. Panel fasteners use a broad,
-  // low-profile button head; their 3 mm Dibond holes are not countersunk.
+  // low-profile button head; the flat panel holes are not countersunk.
   const headGeometry = topAttachment
     ? new THREE.CylinderGeometry(headRadius, shaftRadius, headDepth, 20)
     : new THREE.CylinderGeometry(headRadius, headRadius, headDepth, 20);
@@ -302,8 +261,8 @@ function addScrew(position, axis, outwardSign, explodeVector, topAttachment = fa
   }
 
   const setAxisPosition = (mesh, amount) => { mesh.position[axis] = amount; };
-  setAxisPosition(head, outwardSign * headDepth * 0.45);
-  setAxisPosition(shaft, -outwardSign * shaftLength * 0.45);
+  setAxisPosition(head, topAttachment ? -outwardSign * headDepth / 2 : outwardSign * headDepth * 0.45);
+  setAxisPosition(shaft, -outwardSign * shaftLength / 2);
   setAxisPosition(
     insert,
     -outwardSign * (topAttachment
@@ -325,32 +284,34 @@ function cornerPostCenter(sx, sz) {
   );
 }
 
+async function loadExtrusionProfile() {
+  const svg = await new SVGLoader().loadAsync('./data/3030.svg');
+  const filledPath = svg.paths.find((path) => {
+    const tagName = path.userData?.node?.tagName?.toLowerCase();
+    const fill = path.userData?.style?.fill?.toLowerCase();
+    return tagName === 'path' && fill !== '#fff' && fill !== '#ffffff' && fill !== 'white';
+  }) || svg.paths[0];
+  extrusionProfileShapes = filledPath ? SVGLoader.createShapes(filledPath) : null;
+  if (!extrusionProfileShapes?.length) throw new Error('data/3030.svg does not contain a usable filled profile path.');
+}
+
 function createTSlotProfileGeometry(length) {
-  const size = Math.max(10, params.profileSize);
-  const half = size / 2;
-  const slotHalf = Math.min(CONNECTION.slotWidth / 2, half * 0.42);
-  const slotDepth = Math.min(CONNECTION.slotDepth, half * 0.42);
-  const inner = half - slotDepth;
-  const points = [
-    [-half, -half], [-slotHalf, -half], [-slotHalf, -inner], [slotHalf, -inner], [slotHalf, -half],
-    [half, -half], [half, -slotHalf], [inner, -slotHalf], [inner, slotHalf], [half, slotHalf],
-    [half, half], [slotHalf, half], [slotHalf, inner], [-slotHalf, inner], [-slotHalf, half],
-    [-half, half], [-half, slotHalf], [-inner, slotHalf], [-inner, -slotHalf], [-half, -slotHalf],
-  ];
-  const shape = new THREE.Shape();
-  shape.moveTo(points[0][0], points[0][1]);
-  points.slice(1).forEach(([x, y]) => shape.lineTo(x, y));
-  shape.closePath();
-  const centerBore = new THREE.Path();
-  // Nominal Ø6.8 mm tap-drill bore for the M8 end threads. Confirm the selected
-  // extrusion's end-tap option before ordering.
-  centerBore.absellipse(0, 0, Math.min(3.4, size * 0.12), Math.min(3.4, size * 0.12), 0, Math.PI * 2, false);
-  shape.holes.push(centerBore);
-  const geometry = new THREE.ExtrudeGeometry(shape, {
+  if (!extrusionProfileShapes?.length) {
+    throw new Error('The 3030 SVG profile has not loaded.');
+  }
+  const geometry = new THREE.ExtrudeGeometry(extrusionProfileShapes, {
     depth: Math.max(0.1, length),
     bevelEnabled: false,
-    curveSegments: 12,
+    curveSegments: 18,
   });
+  geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox;
+  const sourceWidth = Math.max(0.001, bounds.max.x - bounds.min.x);
+  const sourceHeight = Math.max(0.001, bounds.max.y - bounds.min.y);
+  const centerX = (bounds.min.x + bounds.max.x) / 2;
+  const centerY = (bounds.min.y + bounds.max.y) / 2;
+  geometry.translate(-centerX, -centerY, 0);
+  geometry.scale(params.profileSize / sourceWidth, params.profileSize / sourceHeight, 1);
   geometry.rotateX(-Math.PI / 2);
   geometry.computeVertexNormals();
   return geometry;
@@ -377,7 +338,7 @@ function addDirectPostConnections(sx, sz, topBottom) {
 
   // The top plate bears directly on the square-cut extrusion end. An M8 × 20
   // countersunk screw engages approximately 14 mm of the 24 mm-deep end tap.
-  addScrew(new THREE.Vector3(center.x, params.height, center.z), 'y', 1, new THREE.Vector3(0, 205, 0), true);
+  addScrew(new THREE.Vector3(center.x, totalHeight(), center.z), 'y', 1, new THREE.Vector3(0, 205, 0), true);
 
   // The foot's M8 stud threads directly into the tapped lower center bore.
   const footGroup = new THREE.Group();
@@ -404,9 +365,11 @@ function addDirectPostConnections(sx, sz, topBottom) {
 }
 
 function panelHoleLevels(panelHeight) {
+  const count = Math.max(1, Math.round(params.panelBoltsPerEdge));
+  if (count === 1) return [panelHeight / 2];
   const yMin = Math.min(48, panelHeight * 0.12);
   const yMax = panelHeight - Math.min(46, panelHeight * 0.12);
-  return Array.from({ length: 4 }, (_, i) => yMin + (yMax - yMin) * i / 3);
+  return Array.from({ length: count }, (_, i) => yMin + (yMax - yMin) * i / (count - 1));
 }
 
 function addPanelFasteners(bodyBottom, bodyHeight) {
@@ -442,49 +405,6 @@ function addPanelFasteners(bodyBottom, bodyHeight) {
   }
 }
 
-function addCncPlaceholder() {
-  cncRoot = new THREE.Group();
-  cncRoot.name = 'cnc-placeholder';
-
-  // Deliberately abstract: only the requested blue machine envelope is shown.
-  const enclosure = tagMaterial(new THREE.Mesh(
-    new THREE.BoxGeometry(
-      Math.max(1, params.cncWidth),
-      Math.max(1, params.cncHeight),
-      Math.max(1, params.cncDepth),
-    ),
-    materials.cnc,
-  ), 'cnc');
-  enclosure.position.y = params.height + params.cncHeight / 2;
-  enclosure.castShadow = false;
-  const outline = new THREE.LineSegments(
-    new THREE.EdgesGeometry(enclosure.geometry),
-    new THREE.LineBasicMaterial({ color: 0x2779b7, transparent: true, opacity: 0.9 }),
-  );
-  outline.position.copy(enclosure.position);
-  cncRoot.add(enclosure, outline);
-  registerExploded(cncRoot, new THREE.Vector3(0, 160, 0));
-  assembledRoot.add(cncRoot);
-}
-
-function addSlotHighlight() {
-  const slot = slotPlanDimensions();
-  const points2d = roundedRectPath(params.slotX, -params.slotZ, slot.widthX, slot.depthZ, slot.radius).getPoints(48);
-  const points = points2d.map((p) => new THREE.Vector3(p.x, params.height + 0.7, -p.y));
-  points.push(points[0].clone());
-  const geometry = new THREE.BufferGeometry().setFromPoints(points);
-  const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0xef6f3b, linewidth: 2, depthTest: false }));
-  line.renderOrder = 20;
-  engineeringRoot.add(line);
-  registerExploded(line, new THREE.Vector3(0, 160, 0));
-
-  const label = makeCssLabel(`${format(params.slotWidth, 4)} × ${format(params.slotLength, 4)} slot · R${format(slot.radius, 4)}`, 'dimension-label accent');
-  label.position.set(params.slotX, params.height + 12, params.slotZ);
-  engineeringRoot.add(label);
-  label.userData.slotLabel = true;
-  registerExploded(label, new THREE.Vector3(0, 160, 0));
-}
-
 function lineBetween(a, b, material) {
   return new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), material);
 }
@@ -517,7 +437,7 @@ function dimensionLine(a, b, text, labelPosition, extensionA = null, extensionB 
 function buildDimensions() {
   const w = params.width;
   const d = params.depth;
-  const h = params.height;
+  const h = totalHeight();
   dimensionLine(
     new THREE.Vector3(-w / 2, 25, d / 2 + 52),
     new THREE.Vector3(w / 2, 25, d / 2 + 52),
@@ -574,7 +494,7 @@ function buildPackedView(bodyHeight, sideWidth, profileLength) {
 
   let layerTop = params.topThickness;
   const fullPanelGeometry = createPanelGeometry(params.width, bodyHeight, params.panelThickness, false);
-  makePackedPanel('packed-front', fullPanelGeometry.clone(), layerTop + params.panelThickness / 2, 'FRONT · 420 × body height');
+  makePackedPanel('packed-front', fullPanelGeometry.clone(), layerTop + params.panelThickness / 2, `FRONT · ${format(params.width)} × extrusion length`);
   layerTop += params.panelThickness;
   makePackedPanel('packed-rear', fullPanelGeometry.clone(), layerTop + params.panelThickness / 2, 'REAR');
   layerTop += params.panelThickness;
@@ -591,7 +511,7 @@ function buildPackedView(bodyHeight, sideWidth, profileLength) {
 
   if (state.packing === 'stacked') {
     // Four square profiles cannot nest. Laying them side-by-side on the panel
-    // face keeps the 420 × panel-height footprint but adds a full 30 mm layer.
+    // face keeps the largest panel footprint but adds a full profile layer.
     for (let i = 0; i < 4; i++) {
       addPackedProfile((i - 1.5) * params.profileSize, layerTop, profileLength);
     }
@@ -603,29 +523,22 @@ function buildPackedView(bodyHeight, sideWidth, profileLength) {
     }
   }
 
-  // Without end brackets, the hardware pouch contains only the panel T-nuts,
-  // panel/top screws, and small service tools. It fits below the 30 mm profile
-  // layer in arrangement A and therefore does not control packed thickness.
+  // Feet, T-nuts, screws, and small service tools are represented by one extra
+  // parts box. Individual feet are intentionally omitted from the packed view.
   const pouchWidth = 100;
   const pouchDepth = 80;
   const pouchHeight = 18;
-  const pouchX = -145;
-  const pouchZ = 150;
+  const pouchX = -params.width / 2 + pouchWidth / 2 + 10;
+  const pouchZ = params.depth / 2 - pouchDepth / 2 - 10;
   const pouch = tagMaterial(new THREE.Mesh(new THREE.BoxGeometry(pouchWidth, pouchHeight, pouchDepth), materials.pouch), 'pouch');
   pouch.position.set(pouchX, layerTop + pouchHeight / 2, pouchZ);
   packedRoot.add(pouch);
   const pouchLabel = makeCssLabel(
-    `T-NUTS + SCREWS · ${pouchWidth} × ${pouchDepth} × ${format(pouchHeight)}`,
+    `EXTRA PARTS + FEET · ${pouchWidth} × ${pouchDepth} × ${format(pouchHeight)}`,
     'part-label',
   );
   pouchLabel.position.set(pouchX, layerTop + pouchHeight + 4, pouchZ);
   packedRoot.add(pouchLabel);
-  for (let i = 0; i < 4; i++) {
-    const foot = tagMaterial(new THREE.Mesh(new THREE.CylinderGeometry(11, 10, params.footHeight, 20), materials.rubber), 'rubber');
-    foot.position.set(70 + (i % 2) * 28, layerTop + params.footHeight / 2, 126 + Math.floor(i / 2) * 28);
-    packedRoot.add(foot);
-  }
-
   const profileLabel = makeCssLabel(
     state.packing === 'stacked'
       ? 'A · four 3030 posts on panel stack'
@@ -642,7 +555,11 @@ function buildPackedView(bodyHeight, sideWidth, profileLength) {
   packedRoot.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(packedRoot);
   const size = bounds.getSize(new THREE.Vector3());
-  packedEnvelope = { width: size.x, height: size.z, thickness: size.y };
+  packedEnvelope = {
+    width: Number(size.x.toFixed(3)),
+    height: Number(size.z.toFixed(3)),
+    thickness: Number(size.y.toFixed(3)),
+  };
 }
 
 function disposeObject(root) {
@@ -671,11 +588,11 @@ function buildModel() {
   assembledRoot.add(engineeringRoot);
   createMaterials();
 
-  const topBottom = params.height - params.topThickness;
+  const topBottom = params.footHeight + params.extrusionLength;
   const bodyBottom = params.footHeight;
-  const bodyHeight = Math.max(0.1, topBottom - bodyBottom);
+  const bodyHeight = Math.max(0.1, params.extrusionLength);
   const profileBottom = bodyBottom;
-  const profileLength = bodyHeight;
+  const profileLength = params.extrusionLength;
   const sideWidth = params.depth - 2 * params.panelThickness;
 
   const topGroup = new THREE.Group();
@@ -719,8 +636,6 @@ function buildModel() {
   }
 
   addPanelFasteners(bodyBottom, bodyHeight);
-  addSlotHighlight();
-  addCncPlaceholder();
   buildDimensions();
   buildPackedView(bodyHeight, sideWidth, profileLength);
 
@@ -742,7 +657,6 @@ function updatePresentation() {
   packedRoot.visible = isPacked;
   dimensionRoot.visible = state.dimensions && !isPacked;
   engineeringRoot.visible = state.engineering && !isPacked;
-  cncRoot.visible = state.showCnc && !isPacked;
   document.querySelector('#height-stack').classList.toggle('hidden', isPacked);
   document.querySelector('#packed-readout').classList.toggle('hidden', !isPacked);
 
@@ -752,9 +666,9 @@ function updatePresentation() {
       mesh.material = materials.panel;
       mesh.material.color.set(state.raw ? 0xc7ccca : 0xf4f3ef);
       mesh.material.metalness = state.raw ? 0.34 : 0.04;
-      mesh.material.transparent = state.transparent && !isPacked;
-      mesh.material.opacity = state.transparent && !isPacked ? 0.28 : 1;
-      mesh.material.depthWrite = !(state.transparent && !isPacked);
+      mesh.material.transparent = false;
+      mesh.material.opacity = 1;
+      mesh.material.depthWrite = true;
     } else if (type === 'top') {
       mesh.material = state.raw ? materials.aluminum : materials.top;
     }
@@ -765,17 +679,12 @@ function updatePresentation() {
   updateExplosion();
 }
 
-function slotArea() {
-  const slot = slotPlanDimensions();
-  return Math.max(0, slot.widthX * slot.depthZ - (4 - Math.PI) * slot.radius * slot.radius);
-}
-
 function mm3ToM3(volume) { return volume / 1e9; }
 function kgFromAluminum(volume) { return mm3ToM3(volume) * ALUMINUM_DENSITY; }
 
 function calculateBom(bodyHeight, sideWidth, profileLength) {
   const holeArea = 4 * Math.PI * CONNECTION.topHoleRadius ** 2;
-  const topVolume = Math.max(0, params.width * params.depth - slotArea() - holeArea) * params.topThickness;
+  const topVolume = Math.max(0, params.width * params.depth - holeArea) * params.topThickness;
   const frontArea = Math.max(0, params.width * bodyHeight);
   const sideArea = Math.max(0, sideWidth * bodyHeight);
   const frontVolume = frontArea * params.panelThickness;
@@ -785,14 +694,15 @@ function calculateBom(bodyHeight, sideWidth, profileLength) {
   const footVolume = Math.PI * 11 ** 2 * params.footHeight;
   const frontMassEach = frontArea / 1e6 * params.acmArealMass;
   const sideMassEach = Math.max(0, sideArea) / 1e6 * params.acmArealMass;
+  const panelFastenerCount = Math.max(1, Math.round(params.panelBoltsPerEdge)) * 8;
 
   bomRows = [
     { name: 'Load-bearing top plate', qty: 1, material: '6061 aluminum', dimensions: `${format(params.width)} × ${format(params.depth)} × ${format(params.topThickness)} mm`, volumeMm3: topVolume, massKg: kgFromAluminum(topVolume) },
-    { name: 'Front / rear panels', qty: 2, material: `3 mm ACM · ${format(params.acmArealMass, 1)} kg/m²`, dimensions: `${format(params.width)} × ${format(bodyHeight)} × ${format(params.panelThickness)} mm`, volumeMm3: frontVolume * 2, massKg: frontMassEach * 2 },
-    { name: 'Left / right panels', qty: 2, material: '3 mm ACM · full height', dimensions: `${format(sideWidth)} × ${format(bodyHeight)} × ${format(params.panelThickness)} mm`, volumeMm3: sideVolume * 2, massKg: sideMassEach * 2 },
+    { name: 'Front / rear panels', qty: 2, material: `${format(params.panelThickness)} mm ACM · ${format(params.acmArealMass, 1)} kg/m²`, dimensions: `${format(params.width)} × ${format(bodyHeight)} × ${format(params.panelThickness)} mm`, volumeMm3: frontVolume * 2, massKg: frontMassEach * 2 },
+    { name: 'Left / right panels', qty: 2, material: `${format(params.panelThickness)} mm ACM · full height`, dimensions: `${format(sideWidth)} × ${format(bodyHeight)} × ${format(params.panelThickness)} mm`, volumeMm3: sideVolume * 2, massKg: sideMassEach * 2 },
     { name: '3030 vertical T-slot posts', qty: 4, material: `Aluminum extrusion · ${format(params.profileLinearMass, 2)} kg/m · M8 tapped both ends`, dimensions: `${format(params.profileSize)} × ${format(params.profileSize)} × ${format(profileLength)} mm · M8 depth 24 both ends`, volumeMm3: profileVolume, massKg: profileMass },
-    { name: 'Roll-in T-nuts', qty: 32, material: 'Zinc-plated steel · M5', dimensions: 'Panel fasteners only', volumeMm3: 32 * 570, massKg: 32 * 0.0045 },
-    { name: 'Panel M5 screws', qty: 32, material: 'Steel', dimensions: 'M5 × 10 low-profile button head hex socket · four per panel edge', volumeMm3: 32 * 760, massKg: 32 * 0.004 },
+    { name: 'Roll-in T-nuts', qty: panelFastenerCount, material: 'Zinc-plated steel · M5', dimensions: 'Panel fasteners only', volumeMm3: panelFastenerCount * 570, massKg: panelFastenerCount * 0.0045 },
+    { name: 'Panel M5 screws', qty: panelFastenerCount, material: 'Steel', dimensions: `M5 × 10 low-profile button head hex socket · ${format(params.panelBoltsPerEdge, 0)} per panel edge`, volumeMm3: panelFastenerCount * 760, massKg: panelFastenerCount * 0.004 },
     { name: 'Top M8 screws', qty: 4, material: 'Steel', dimensions: 'M8 × 20 countersunk · 14 mm nominal engagement', volumeMm3: 4 * 1800, massKg: 4 * 0.014 },
     { name: 'Threaded rubber feet', qty: 4, material: 'Rubber + steel M8 stud', dimensions: `Ø22 × ${format(params.footHeight)} mm · direct into lower post tap`, volumeMm3: footVolume * 4, massKg: 0.06 },
   ];
@@ -815,103 +725,26 @@ function format(value, digits = 1) {
   return rounded.toLocaleString('en-US', { maximumFractionDigits: digits });
 }
 
-function getSlotEdges() {
-  const slot = slotPlanDimensions();
-  return {
-    left: params.width / 2 + params.slotX - slot.widthX / 2,
-    right: params.width / 2 - params.slotX - slot.widthX / 2,
-    front: params.depth / 2 - params.slotZ - slot.depthZ / 2,
-    rear: params.depth / 2 + params.slotZ - slot.depthZ / 2,
-  };
-}
-
-function slotConflictsTopHole() {
-  const slot = slotPlanDimensions();
-  const radius = slot.radius;
-  const halfCoreX = slot.widthX / 2 - radius;
-  const halfCoreZ = slot.depthZ / 2 - radius;
-  const requiredClearance = CONNECTION.topHoleRadius + 2;
-  return topHolePositions().some(([x, z]) => {
-    const qx = Math.abs(x - params.slotX) - halfCoreX;
-    const qz = Math.abs(z - params.slotZ) - halfCoreZ;
-    const signedDistance = Math.hypot(Math.max(qx, 0), Math.max(qz, 0))
-      + Math.min(Math.max(qx, qz), 0) - radius;
-    return signedDistance < requiredClearance;
-  });
-}
-
 function engineeringChecks(bodyHeight, sideWidth, profileLength) {
-  const edges = getSlotEdges();
   const checks = [];
   const add = (severity, text) => checks.push({ severity, text });
-  const exactNominal = Math.abs(params.width - NOMINAL.width) < 0.01
-    && Math.abs(params.depth - NOMINAL.depth) < 0.01
-    && Math.abs(params.height - NOMINAL.height) < 0.01;
-  add(
-    exactNominal ? 'pass' : 'error',
-    exactNominal
-      ? 'Assembled exterior is exactly 420 × 360 × 516 mm.'
-      : `Assembled exterior is ${format(params.width)} × ${format(params.depth)} × ${format(params.height)} mm; the current target is 420 × 360 × 516 mm.`,
-  );
 
-  const panelFaces = [
-    { name: 'front/rear', a: params.width, b: bodyHeight },
-    { name: 'left/right', a: sideWidth, b: bodyHeight },
-    { name: 'top', a: params.width, b: params.depth },
-  ];
-  const oversized = panelFaces.filter((part) => Math.min(part.a, part.b) > 430 || Math.max(part.a, part.b) > 500);
   add(
-    oversized.length ? 'error' : 'pass',
-    oversized.length
-      ? `${oversized.map((part) => part.name).join(', ')} face exceeds the 430 × 500 mm packed-footprint target.`
-      : 'Every individual flat face fits within a 430 × 500 mm rectangle.',
-  );
-
-  const footprintOk = packedEnvelope.width <= 430.01 && packedEnvelope.height <= 500.01;
-  add(
-    footprintOk ? 'pass' : 'error',
-    `Packed footprint is ${format(packedEnvelope.width)} × ${format(packedEnvelope.height)} mm ${footprintOk ? '(within target)' : '(over target)'}.`,
-  );
-  add(
-    packedEnvelope.thickness <= 25.01 ? 'pass' : 'warn',
-    packedEnvelope.thickness <= 25.01
-      ? `Packed thickness is ${format(packedEnvelope.thickness)} mm.`
-      : `Packed thickness is ${format(packedEnvelope.thickness)} mm, above the 25 mm aspiration. The non-nesting 3030 posts are included.`,
-  );
-
-  const slotInside = Object.values(edges).every((distance) => distance >= 0);
-  const holeConflict = slotConflictsTopHole();
-  add(
-    !slotInside || holeConflict ? 'error' : 'pass',
-    !slotInside
-      ? 'The top slot crosses a plate edge; adjust its size or X/Z position.'
-      : holeConflict
-        ? 'The top slot intersects a 3030-post M8 attachment/countersink zone.'
-        : 'Top slot clears all plate edges and the four 3030-post attachment holes.',
-  );
-
-  const cableClear = params.footHeight >= 8;
-  add(
-    cableClear ? 'pass' : 'warn',
-    cableClear
-      ? `${format(params.footHeight)} mm feet provide continuous cable clearance below the full-height panels.`
-      : `Only ${format(params.footHeight)} mm remains below the full-height panels; verify that the cable and connector can pass.`,
+    params.width > 0 && params.depth > 0 ? 'pass' : 'error',
+    `Assembled exterior is ${format(params.width)} × ${format(params.depth)} × ${format(totalHeight())} mm.`,
   );
 
   const validStack = params.footHeight >= 0 && params.topThickness > 0 && bodyHeight > 0 && profileLength > 0;
   add(
     validStack ? 'pass' : 'error',
     validStack
-      ? `Height stack resolves: ${format(params.footHeight)} feet + ${format(bodyHeight)} panels/posts + ${format(params.topThickness)} top = ${format(params.height)} mm.`
-      : 'Height stack is invalid: feet and top leave no positive body height.',
+      ? `Height stack resolves: ${format(params.footHeight)} feet + ${format(params.extrusionLength)} extrusion + ${format(params.topThickness)} top = ${format(totalHeight())} mm.`
+      : 'Height stack is invalid; extrusion length and top thickness must be positive.',
   );
 
-  const equalBodyParts = Math.abs(bodyHeight - 500) < 0.01 && Math.abs(profileLength - 500) < 0.01;
   add(
-    equalBodyParts ? 'pass' : 'warn',
-    equalBodyParts
-      ? 'All four ACM panels and all four 3030 posts are exactly 500 mm tall.'
-      : `The current panel/post cut length is ${format(bodyHeight)} mm; the preferred cut length is 500 mm.`,
+    'pass',
+    `Packed envelope is ${format(packedEnvelope.width)} × ${format(packedEnvelope.height)} × ${format(packedEnvelope.thickness)} mm, including the extra-parts box.`,
   );
 
   const profileFits = params.profileSize > 0
@@ -933,43 +766,29 @@ function engineeringChecks(bodyHeight, sideWidth, profileLength) {
   const panelRows = panelHoleLevels(bodyHeight);
   const maxPanelSpacing = panelRows.length > 1 ? panelRows[1] - panelRows[0] : bodyHeight;
   add(
-    'warn',
-    `Four M5 × 10 low-profile button head hex socket fasteners per vertical panel edge give approximately ${format(maxPanelSpacing)} mm row spacing; verify ACM bearing and shell racking with a corner coupon.`,
-  );
-
-  const cncFits = params.cncWidth <= params.width && params.cncDepth <= params.depth;
-  add(
-    cncFits ? 'pass' : 'warn',
-    cncFits
-      ? 'CNC placeholder footprint stays within the top plate.'
-      : 'CNC placeholder overhangs the load-bearing top plate.',
+    params.panelBoltsPerEdge >= 2 ? 'warn' : 'error',
+    `${format(params.panelBoltsPerEdge, 0)} M5 × 10 fasteners per vertical panel edge give approximately ${format(maxPanelSpacing)} mm row spacing; verify panel bearing and box racking for the intended load.`,
   );
 
   add('warn', 'Confirm each post has the specified M8 × 24 mm tap at both ends and leaves all four post ends square and coplanar.');
   add('warn', 'Confirm the selected M8 foot-stud length cannot bottom in the 24 mm lower tap before the rubber foot seats.');
-  add('warn', 'The 6 mm top plate bears directly on four 30 × 30 mm post ends; plate deflection and local bearing under the moving CNC load remain unverified.');
+  add('warn', 'The top plate bears directly on four post ends; validate plate deflection and local bearing for the intended load.');
   return checks;
 }
 
 function updateInterface(bodyHeight, sideWidth, profileLength) {
-  document.querySelector('#assembled-size').textContent = `${format(params.width)} × ${format(params.depth)} × ${format(params.height)}`;
+  document.querySelector('#assembled-size').textContent = `${format(params.width)} × ${format(params.depth)} × ${format(totalHeight())}`;
+  document.querySelector('#computed-height').textContent = `${format(totalHeight())} mm`;
   document.querySelector('#side-width').textContent = `${format(sideWidth)} mm`;
   document.querySelector('#profile-length').textContent = `${format(profileLength)} mm`;
   document.querySelector('#stack-top').textContent = `${format(params.topThickness)} mm`;
   document.querySelector('#stack-body').textContent = `${format(bodyHeight)} mm`;
   document.querySelector('#stack-foot').textContent = `${format(params.footHeight)} mm`;
-  document.querySelector('#stack-total').textContent = `${format(params.height)} mm`;
+  document.querySelector('#stack-total').textContent = `${format(totalHeight())} mm`;
   const stackParts = [params.footHeight, bodyHeight, params.topThickness];
   document.querySelectorAll('.stack-bar i').forEach((element, index) => {
-    element.style.width = `${Math.max(1.5, stackParts[index] / Math.max(1, params.height) * 100)}%`;
+    element.style.width = `${Math.max(1.5, stackParts[index] / Math.max(1, totalHeight()) * 100)}%`;
   });
-
-  const edges = getSlotEdges();
-  for (const [name, distance] of Object.entries(edges)) {
-    const field = document.querySelector(`#edge-${name}`);
-    field.textContent = `${format(distance, 4)} mm`;
-    field.classList.toggle('bad', distance < 0);
-  }
 
   const packName = state.packing === 'stacked' ? 'A · ON STACK' : 'B · BESIDE';
   document.querySelector('#pack-name').textContent = packName;
@@ -989,26 +808,15 @@ const controlDefinitions = {
   primary: [
     ['width', 'Overall width', 'mm', 200, 800, 1],
     ['depth', 'Overall depth', 'mm', 200, 800, 1],
-    ['height', 'Overall height', 'mm', 250, 900, 1],
+    ['extrusionLength', 'Extrusion length', 'mm', 100, 1200, 1],
     ['topThickness', 'Top thickness', 'mm', 2, 20, 0.5],
     ['panelThickness', 'Panel thickness', 'mm', 1, 10, 0.5],
-  ],
-  slot: [
-    ['slotLength', 'Slot length · along depth', 'mm', 20, 300, 0.0001],
-    ['slotWidth', 'Slot width · along X', 'mm', 10, 120, 0.0001],
-    ['slotRadius', 'Slot corner radius', 'mm', 0, 60, 0.0001],
-    ['slotX', 'Slot X position', 'mm', -250, 250, 0.0001],
-    ['slotZ', 'Slot Z position', 'mm', -250, 250, 0.0001],
   ],
   structure: [
     ['profileSize', 'T-slot profile size', 'mm', 20, 40, 1],
     ['profileLinearMass', 'Profile linear mass', 'kg/m', 0.3, 2.5, 0.05],
     ['footHeight', 'Foot height', 'mm', 0, 20, 1],
-  ],
-  cnc: [
-    ['cncWidth', 'CNC width', 'mm', 80, 600, 5],
-    ['cncDepth', 'CNC depth', 'mm', 80, 600, 5],
-    ['cncHeight', 'CNC height', 'mm', 40, 500, 5],
+    ['panelBoltsPerEdge', 'Side bolts per panel edge', 'qty', 1, 20, 1],
   ],
 };
 
@@ -1023,9 +831,7 @@ function populateControls(containerSelector, definitions) {
 }
 
 populateControls('#primary-controls', controlDefinitions.primary);
-populateControls('#slot-controls', controlDefinitions.slot);
 populateControls('#structure-controls', controlDefinitions.structure);
-populateControls('#cnc-controls', controlDefinitions.cnc);
 
 let buildQueued = false;
 function queueBuild() {
@@ -1041,7 +847,9 @@ document.querySelectorAll('[data-param]').forEach((input) => {
   input.addEventListener('change', () => {
     const value = Number(input.value);
     if (!Number.isFinite(value)) return;
-    params[input.dataset.param] = value;
+    const normalized = input.dataset.param === 'panelBoltsPerEdge' ? Math.max(1, Math.round(value)) : value;
+    params[input.dataset.param] = normalized;
+    input.value = String(normalized);
     queueBuild();
   });
 });
@@ -1056,11 +864,9 @@ document.querySelector('#acm-density').addEventListener('change', (event) => {
 
 const toggleBindings = [
   ['#dimensions-toggle', 'dimensions'],
-  ['#transparent-toggle', 'transparent'],
   ['#wireframe-toggle', 'wireframe'],
   ['#engineering-toggle', 'engineering'],
   ['#raw-toggle', 'raw'],
-  ['#cnc-toggle', 'showCnc'],
 ];
 for (const [selector, key] of toggleBindings) {
   document.querySelector(selector).addEventListener('change', (event) => {
@@ -1092,9 +898,17 @@ document.querySelectorAll('[data-mode]').forEach((button) => {
   button.addEventListener('click', () => setMode(button.dataset.mode));
 });
 
+function modelExtent() {
+  if (state.mode === 'packed') {
+    return Math.max(packedEnvelope.width, packedEnvelope.height, 200);
+  }
+  const explodedAllowance = state.mode === 'exploded' ? 360 : 80;
+  return Math.max(params.width, params.depth, totalHeight()) + explodedAllowance;
+}
+
 function updateOrthoFrustum() {
   const aspect = Math.max(0.2, viewport.clientWidth / Math.max(1, viewport.clientHeight));
-  const vertical = state.mode === 'packed' ? 650 : 780;
+  const vertical = modelExtent() * 1.35;
   orthoCamera.left = -vertical * aspect / 2;
   orthoCamera.right = vertical * aspect / 2;
   orthoCamera.top = vertical / 2;
@@ -1117,21 +931,23 @@ function setProjection(type) {
 function setCameraPreset(name) {
   const packed = state.mode === 'packed';
   const exploded = state.mode === 'exploded';
+  const h = totalHeight();
+  const extent = modelExtent();
   const target = packed
-    ? new THREE.Vector3(0, 14, 0)
+    ? new THREE.Vector3(0, Math.max(14, packedEnvelope.thickness / 2), 0)
     : exploded
-      ? new THREE.Vector3(0, 330, 0)
-      : new THREE.Vector3(0, 285, 0);
-  const distance = packed ? 1040 : 1240;
+      ? new THREE.Vector3(0, h * 0.57, 0)
+      : new THREE.Vector3(0, h * 0.52, 0);
+  const distance = extent * 1.9;
   const positions = {
     iso: packed
-      ? new THREE.Vector3(650, 620, 720)
+      ? new THREE.Vector3(extent * 1.05, extent, extent * 1.1)
       : exploded
-        ? new THREE.Vector3(980, 830, 1070)
-        : new THREE.Vector3(950, 790, 1040),
-    front: new THREE.Vector3(0, packed ? 120 : 260, distance),
-    side: new THREE.Vector3(distance, packed ? 120 : 260, 0),
-    top: new THREE.Vector3(0, packed ? 920 : 1180, 0.01),
+        ? new THREE.Vector3(extent * 1.2, h * 1.25, extent * 1.3)
+        : new THREE.Vector3(extent * 1.1, h * 1.05, extent * 1.2),
+    front: new THREE.Vector3(0, packed ? extent * 0.2 : h * 0.52, distance),
+    side: new THREE.Vector3(distance, packed ? extent * 0.2 : h * 0.52, 0),
+    top: new THREE.Vector3(0, distance, 0.01),
   };
   camera.position.copy(positions[name] || positions.iso);
   controls.target.copy(target);
@@ -1151,31 +967,33 @@ document.querySelector('#projection-toggle').addEventListener('click', () => {
 document.querySelector('#reset-view').addEventListener('click', () => setCameraPreset('iso'));
 
 function getModelData() {
-  const topBottom = params.height - params.topThickness;
-  const bodyHeight = topBottom - params.footHeight;
+  const topBottom = params.footHeight + params.extrusionLength;
+  const bodyHeight = params.extrusionLength;
   const profileBottomY = params.footHeight;
   const profileTopY = topBottom;
-  const profileLength = bodyHeight;
+  const profileLength = params.extrusionLength;
   const sideWidth = params.depth - 2 * params.panelThickness;
+  const panelFastenerCount = Math.max(1, Math.round(params.panelBoltsPerEdge)) * 8;
   return {
-    project: 'Blind Self Portrait — flat-pack pedestal',
-    revision: '1.5-v2-eps-export',
+    project: 'Extruded Box Builder',
+    revision: '1.0.0',
     units: 'mm',
-    coordinateSystem: { x: 'width', y: 'vertical', z: 'depth', origin: 'center of pedestal floor' },
-    target: { assembled: NOMINAL, packedFootprint: { width: 430, height: 500 }, aspirationalThickness: 25 },
+    coordinateSystem: { x: 'width', y: 'vertical', z: 'depth', origin: 'center of box floor' },
+    defaults: { ...NOMINAL },
     parameters: { ...params },
     configuration: {
-      cableAccess: `${format(params.footHeight)} mm continuous clearance below full-height panels`,
-      slotReference: 'box/v2/dxf/blind-self-portrait_top-plate-modified-again.dxf — blue spline',
       cornerStructure: 'four vertical 3030 T-slot posts',
+      extrusionProfileSource: 'data/3030.svg filled path; circle elements omitted from visualization',
       extrusionFastening: 'M5 roll-in T-nuts with M5 × 10 low-profile button head hex socket screws for panels; post center bores tapped M8 × 24 mm at both ends',
-      panelAttachment: '32 M5 × 10 low-profile button head hex socket screws through non-countersunk 3 mm ACM panels into roll-in T-nuts',
+      panelAttachment: `${panelFastenerCount} M5 × 10 low-profile button head hex socket screws through non-countersunk panels into roll-in T-nuts`,
       profilePackingArrangement: state.packing,
+      packedExtraParts: 'feet, T-nuts, screws, and small service tools inside one extra-parts box',
       topAttachment: 'four M8 × 20 countersunk screws; 14 mm nominal engagement in M8 × 24 mm upper post taps',
       footAttachment: 'four M8 foot studs directly into M8 × 24 mm lower post taps',
     },
     derived: {
-      topUpperY: params.height,
+      totalHeight: totalHeight(),
+      topUpperY: totalHeight(),
       topLowerY: topBottom,
       bodyBottomY: params.footHeight,
       bodyHeight,
@@ -1183,11 +1001,10 @@ function getModelData() {
       frontRearPanel: { width: params.width, height: bodyHeight, thickness: params.panelThickness },
       leftRightPanel: { width: sideWidth, height: bodyHeight, thickness: params.panelThickness },
       topPlate: { width: params.width, depth: params.depth, thickness: params.topThickness, m8CountersunkHoles: 4, m8ClearanceDiameter: 9, screw: 'M8 × 20 countersunk', nominalThreadEngagement: 14 },
-      slotEdgeDistances: getSlotEdges(),
-      heightStack: { feet: params.footHeight, body: bodyHeight, top: params.topThickness, total: params.height },
+      heightStack: { feet: params.footHeight, extrusion: params.extrusionLength, top: params.topThickness, total: totalHeight() },
       packedEnvelope: { ...packedEnvelope },
-      dxfExports: ['top-plate', 'short-side-panel', 'long-side-panel'],
-      epsExports: ['top-plate', 'short-side-panel', 'long-side-panel'],
+      dxfExports: ['top-plate', 'left-right-panel', 'front-rear-panel'],
+      epsExports: ['top-plate', 'left-right-panel', 'front-rear-panel'],
     },
     densities: { aluminumKgM3: ALUMINUM_DENSITY, acmKgM2AtConfiguredThickness: params.acmArealMass },
     bom: bomRows.map((row) => ({
@@ -1241,44 +1058,10 @@ function pushDxfCircle(lines, layer, x, y, radius) {
   pushDxfPair(lines, 40, dxfValue(radius));
 }
 
-function pushDxfArc(lines, layer, centerX, centerY, radius, startAngle, endAngle) {
-  pushDxfPair(lines, 0, 'ARC');
-  pushDxfPair(lines, 8, layer);
-  pushDxfPair(lines, 10, dxfValue(centerX));
-  pushDxfPair(lines, 20, dxfValue(centerY));
-  pushDxfPair(lines, 30, 0);
-  pushDxfPair(lines, 40, dxfValue(radius));
-  pushDxfPair(lines, 50, dxfValue(startAngle));
-  pushDxfPair(lines, 51, dxfValue(endAngle));
-}
-
-function pushDxfRoundedRectangle(lines, layer, centerX, centerY, width, height, rawRadius) {
-  const radius = Math.max(0, Math.min(rawRadius, width / 2, height / 2));
-  const left = centerX - width / 2;
-  const right = centerX + width / 2;
-  const bottom = centerY - height / 2;
-  const top = centerY + height / 2;
-
-  if (radius < 1e-7) {
-    pushDxfClosedOutline(lines, layer, rectanglePoints(width, height).map(([x, y]) => [left + x, bottom + y]));
-    return;
-  }
-
-  pushDxfLine(lines, layer, left + radius, bottom, right - radius, bottom);
-  pushDxfLine(lines, layer, right, bottom + radius, right, top - radius);
-  pushDxfLine(lines, layer, right - radius, top, left + radius, top);
-  pushDxfLine(lines, layer, left, top - radius, left, bottom + radius);
-  pushDxfArc(lines, layer, right - radius, bottom + radius, radius, 270, 360);
-  pushDxfArc(lines, layer, right - radius, top - radius, radius, 0, 90);
-  pushDxfArc(lines, layer, left + radius, top - radius, radius, 90, 180);
-  pushDxfArc(lines, layer, left + radius, bottom + radius, radius, 180, 270);
-}
-
 function pushDxfLayerTable(lines) {
   const layers = [
     ['0', 7],
     ['CUT_OUTER', 7],
-    ['CUT_SLOT', 1],
     ['DRILL_M8_CLEARANCE', 3],
     ['DRILL_M5_CLEARANCE', 5],
   ];
@@ -1358,21 +1141,11 @@ function rectanglePoints(width, height) {
 }
 
 function getFabricationDrawings() {
-  const topBottom = params.height - params.topThickness;
-  const bodyHeight = Math.max(0.1, topBottom - params.footHeight);
+  const bodyHeight = Math.max(0.1, params.extrusionLength);
   const sideWidth = Math.max(0.1, params.depth - 2 * params.panelThickness);
 
   const topEntities = [
     { type: 'closedOutline', layer: 'CUT_OUTER', points: rectanglePoints(params.width, params.depth) },
-    {
-      type: 'roundedRectangle',
-      layer: 'CUT_SLOT',
-      centerX: params.width / 2 + params.slotX,
-      centerY: params.depth / 2 + params.slotZ,
-      width: slotPlanDimensions().widthX,
-      height: slotPlanDimensions().depthZ,
-      radius: slotPlanDimensions().radius,
-    },
   ];
   for (const [x, z] of topHolePositions()) {
     topEntities.push({
@@ -1405,25 +1178,15 @@ function getFabricationDrawings() {
   }
 
   return [
-    { stem: 'blind-self-portrait_top-plate', width: params.width, height: params.depth, entities: topEntities },
-    { stem: 'blind-self-portrait_short-side', width: sideWidth, height: bodyHeight, entities: shortEntities },
-    { stem: 'blind-self-portrait_long-side', width: params.width, height: bodyHeight, entities: longEntities },
+    { stem: 'extruded-box-top-plate', width: params.width, height: params.depth, entities: topEntities },
+    { stem: 'extruded-box-left-right-panel', width: sideWidth, height: bodyHeight, entities: shortEntities },
+    { stem: 'extruded-box-front-rear-panel', width: params.width, height: bodyHeight, entities: longEntities },
   ];
 }
 
 function pushDxfEntity(lines, entity) {
   if (entity.type === 'closedOutline') {
     pushDxfClosedOutline(lines, entity.layer, entity.points);
-  } else if (entity.type === 'roundedRectangle') {
-    pushDxfRoundedRectangle(
-      lines,
-      entity.layer,
-      entity.centerX,
-      entity.centerY,
-      entity.width,
-      entity.height,
-      entity.radius,
-    );
   } else if (entity.type === 'circle') {
     pushDxfCircle(lines, entity.layer, entity.x, entity.y, entity.radius);
   }
@@ -1442,51 +1205,31 @@ function epsValue(value) {
   return Number(value.toFixed(5));
 }
 
+const EPS_POINTS_PER_MM = 72 / 25.4;
+
+function epsPoint(mm) {
+  return epsValue(mm * EPS_POINTS_PER_MM);
+}
+
 function pushEpsClosedOutline(lines, points) {
   if (!points.length) return;
   lines.push('newpath');
-  lines.push(`${epsValue(points[0][0])} ${epsValue(points[0][1])} moveto`);
+  lines.push(`${epsPoint(points[0][0])} ${epsPoint(points[0][1])} moveto`);
   for (let i = 1; i < points.length; i += 1) {
-    lines.push(`${epsValue(points[i][0])} ${epsValue(points[i][1])} lineto`);
+    lines.push(`${epsPoint(points[i][0])} ${epsPoint(points[i][1])} lineto`);
   }
   lines.push('closepath stroke');
 }
 
 function pushEpsCircle(lines, x, y, radius) {
   lines.push('newpath');
-  lines.push(`${epsValue(x)} ${epsValue(y)} ${epsValue(radius)} 0 360 arc`);
-  lines.push('closepath stroke');
-}
-
-function pushEpsRoundedRectangle(lines, centerX, centerY, width, height, rawRadius) {
-  const radius = Math.max(0, Math.min(rawRadius, width / 2, height / 2));
-  const left = centerX - width / 2;
-  const right = centerX + width / 2;
-  const bottom = centerY - height / 2;
-  const top = centerY + height / 2;
-
-  if (radius < 1e-7) {
-    pushEpsClosedOutline(lines, rectanglePoints(width, height).map(([x, y]) => [left + x, bottom + y]));
-    return;
-  }
-
-  lines.push('newpath');
-  lines.push(`${epsValue(left + radius)} ${epsValue(bottom)} moveto`);
-  lines.push(`${epsValue(right - radius)} ${epsValue(bottom)} lineto`);
-  lines.push(`${epsValue(right - radius)} ${epsValue(bottom + radius)} ${epsValue(radius)} 270 360 arc`);
-  lines.push(`${epsValue(right)} ${epsValue(top - radius)} lineto`);
-  lines.push(`${epsValue(right - radius)} ${epsValue(top - radius)} ${epsValue(radius)} 0 90 arc`);
-  lines.push(`${epsValue(left + radius)} ${epsValue(top)} lineto`);
-  lines.push(`${epsValue(left + radius)} ${epsValue(top - radius)} ${epsValue(radius)} 90 180 arc`);
-  lines.push(`${epsValue(left)} ${epsValue(bottom + radius)} lineto`);
-  lines.push(`${epsValue(left + radius)} ${epsValue(bottom + radius)} ${epsValue(radius)} 180 270 arc`);
+  lines.push(`${epsPoint(x)} ${epsPoint(y)} ${epsPoint(radius)} 0 360 arc`);
   lines.push('closepath stroke');
 }
 
 function epsLayerColor(layer) {
   const colors = {
     CUT_OUTER: '0 0 0',
-    CUT_SLOT: '0.9 0.15 0.1',
     DRILL_M8_CLEARANCE: '0.1 0.55 0.2',
     DRILL_M5_CLEARANCE: '0.15 0.3 0.9',
   };
@@ -1498,36 +1241,25 @@ function pushEpsEntity(lines, entity) {
   lines.push(`${epsLayerColor(entity.layer)} setrgbcolor`);
   if (entity.type === 'closedOutline') {
     pushEpsClosedOutline(lines, entity.points);
-  } else if (entity.type === 'roundedRectangle') {
-    pushEpsRoundedRectangle(
-      lines,
-      entity.centerX,
-      entity.centerY,
-      entity.width,
-      entity.height,
-      entity.radius,
-    );
   } else if (entity.type === 'circle') {
     pushEpsCircle(lines, entity.x, entity.y, entity.radius);
   }
 }
 
 function makeEps(drawing) {
-  const pointsPerMm = 72 / 25.4;
-  const widthPoints = drawing.width * pointsPerMm;
-  const heightPoints = drawing.height * pointsPerMm;
+  const widthPoints = drawing.width * EPS_POINTS_PER_MM;
+  const heightPoints = drawing.height * EPS_POINTS_PER_MM;
   const lines = [
     '%!PS-Adobe-3.0 EPSF-3.0',
     `%%Title: ${drawing.stem}`,
-    '%%Creator: Blind Self Portrait pedestal study',
+    '%%Creator: Extruded Box Builder',
     `%%BoundingBox: 0 0 ${Math.ceil(widthPoints)} ${Math.ceil(heightPoints)}`,
     `%%HiResBoundingBox: 0 0 ${epsValue(widthPoints)} ${epsValue(heightPoints)}`,
     '%%DocumentData: Clean7Bit',
     '%%Pages: 1',
     '%%EndComments',
     'gsave',
-    `${epsValue(pointsPerMm)} ${epsValue(pointsPerMm)} scale`,
-    '0.2 setlinewidth',
+    `${epsPoint(0.2)} setlinewidth`,
     '1 setlinejoin',
     '1 setlinecap',
   ];
@@ -1556,7 +1288,7 @@ function downloadTextFile(filename, content, type) {
 
 document.querySelector('#download-json').addEventListener('click', () => {
   downloadTextFile(
-    'blind-self-portrait-pedestal-live.json',
+    'extruded-box-builder-live.json',
     JSON.stringify(getModelData(), null, 2),
     'application/json',
   );
@@ -1569,8 +1301,8 @@ document.querySelector('#download-dxf').addEventListener('click', () => {
 });
 
 document.querySelector('#download-eps').addEventListener('click', () => {
-  // EPS files use physical PostScript points in their bounding boxes and scale
-  // the shared fabrication geometry so 1 model unit imports as exactly 1 mm.
+  // EPS files use direct high-precision PostScript point coordinates so importers
+  // cannot round a shared millimetre scale transform and distort hole spacing.
   for (const file of getEpsFiles()) downloadTextFile(file.filename, file.content, 'application/postscript');
 });
 
@@ -1616,17 +1348,26 @@ function animate(now) {
   }
 }
 
-// Small public read-only/testing surface; useful when embedding the study or
+// Small public read-only/testing surface; useful when embedding the builder or
 // validating exported values from an automated browser.
-window.pedestalApp = {
+window.boxBuilderApp = {
   getModelData,
   getDxfFiles,
+  getEpsFiles,
   setMode,
   get state() { return { ...state }; },
   get parameters() { return { ...params }; },
 };
 
-buildModel();
+try {
+  await loadExtrusionProfile();
+  buildModel();
+} catch (error) {
+  const loading = document.querySelector('#loading');
+  loading.textContent = `Unable to load the 3030 profile: ${error.message}`;
+  loading.classList.add('error');
+  throw error;
+}
 const query = new URLSearchParams(window.location.search);
 if (['assembled', 'exploded', 'packed'].includes(query.get('view'))) setMode(query.get('view'), false);
 if (query.get('projection') === 'orthographic') setProjection('orthographic');

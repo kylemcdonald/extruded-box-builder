@@ -1,0 +1,89 @@
+{
+  "project": "Extruded Box Builder",
+  "revision": "1.0.0",
+  "units": "mm",
+  "coordinateSystem": {
+    "x": "width",
+    "y": "vertical",
+    "z": "depth",
+    "origin": "center of box floor"
+  },
+  "parameters": {
+    "width": 300,
+    "depth": 400,
+    "extrusionLength": 500,
+    "topThickness": 6,
+    "panelThickness": 3,
+    "profileSize": 30,
+    "profileLinearMassKgM": 0.9,
+    "footHeight": 10,
+    "panelBoltsPerEdge": 4,
+    "acmArealMassKgM2": 3.8
+  },
+  "configuration": {
+    "cornerStructure": "four vertical 3030 T-slot posts",
+    "extrusionProfileSource": "data/3030.svg filled path; separate circle elements omitted from visualization",
+    "panelAttachment": "32 M5 × 10 low-profile button head hex socket screws through non-countersunk panels into roll-in T-nuts",
+    "topAttachment": "four M8 × 20 countersunk screws through Ø9 mm clearance holes; 14 mm nominal engagement in M8 × 24 mm upper post taps",
+    "footAttachment": "four M8 foot studs directly into M8 × 24 mm lower post taps",
+    "packedExtraParts": "feet, T-nuts, screws, and small service tools inside one extra-parts box"
+  },
+  "derived": {
+    "totalHeight": 516,
+    "heightStack": {
+      "feet": 10,
+      "extrusion": 500,
+      "top": 6,
+      "total": 516
+    },
+    "cornerPosts": {
+      "quantity": 4,
+      "profile": "30 × 30",
+      "length": 500,
+      "centerBoreThread": "M8 depth 24 mm both ends"
+    },
+    "frontRearPanel": {
+      "quantity": 2,
+      "width": 300,
+      "height": 500,
+      "thickness": 3,
+      "m5ClearanceHolesEach": 8
+    },
+    "leftRightPanel": {
+      "quantity": 2,
+      "width": 394,
+      "height": 500,
+      "thickness": 3,
+      "m5ClearanceHolesEach": 8
+    },
+    "topPlate": {
+      "width": 300,
+      "depth": 400,
+      "thickness": 6,
+      "m8CountersunkHoles": 4,
+      "m8ClearanceDiameter": 9,
+      "screw": "M8 × 20 countersunk",
+      "nominalThreadEngagement": 14
+    },
+    "panelFastenerCount": 32,
+    "packedEnvelopeArrangementA": {
+      "width": 394,
+      "height": 500,
+      "thickness": 48
+    }
+  },
+  "exports": {
+    "dxf": [
+      "extruded-box-top-plate.dxf",
+      "extruded-box-left-right-panel.dxf",
+      "extruded-box-front-rear-panel.dxf"
+    ],
+    "eps": [
+      "extruded-box-top-plate.eps",
+      "extruded-box-left-right-panel.eps",
+      "extruded-box-front-rear-panel.eps"
+    ]
+  },
+  "totalEstimatedWeightKg": 6.7651,
+  "disclaimer": "Design visualization only; not certified structural analysis."
+}

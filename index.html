@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Interactive engineering study for the Blind Self Portrait flat-pack pedestal."
+      content="Interactive builder for configurable flat-pack boxes made with 3030 aluminum extrusion and sheet panels."
     />
-    <title>Blind Self Portrait — Pedestal Study</title>
+    <title>Extruded Box Builder</title>
     <link rel="preconnect" href="https://cdn.jsdelivr.net" />
     <link rel="stylesheet" href="./styles.css" />
     <script type="importmap">
@@ -21,13 +21,7 @@
   </head>
   <body>
     <main id="app">
-      <section id="viewport" aria-label="Interactive 3D pedestal model">
-        <div class="title-block">
-          <p class="eyebrow">CONSTRUCTION STUDY / REV 1.5</p>
-          <h1>Blind Self Portrait</h1>
-          <p>Flat-pack pedestal engineering model</p>
-        </div>
-
+      <section id="viewport" aria-label="Interactive 3D extruded box model">
         <div class="view-toolbar" aria-label="Camera presets">
           <button data-camera="iso" class="active">Isometric</button>
           <button data-camera="front">Front</button>
@@ -61,7 +55,7 @@
 
         <section id="packed-readout" class="floating-card packed-readout hidden">
           <div class="card-heading"><span>PACKED ENVELOPE</span><strong id="pack-name">NESTED</strong></div>
-          <p id="pack-dimensions">420 × 500 × 48 mm</p>
+          <p id="pack-dimensions">394 × 500 × 48 mm</p>
           <small>W × H × packed thickness</small>
         </section>
 
@@ -77,23 +71,19 @@
 
       <aside id="controls" aria-label="Engineering controls">
         <header class="panel-header">
-          <div>
-            <p class="eyebrow">LIVE MODEL</p>
-            <h2>Design controls</h2>
-          </div>
           <button id="collapse-panel" title="Collapse controls" aria-label="Collapse controls">×</button>
         </header>
 
         <section class="status-summary">
           <div>
             <span>ASSEMBLED</span>
-            <strong id="assembled-size">420 × 360 × 516</strong>
+            <strong id="assembled-size">300 × 400 × 516</strong>
             <small>W × D × H / mm</small>
           </div>
           <div>
             <span>EST. MASS</span>
             <strong id="total-weight">—</strong>
-            <small>pedestal only</small>
+            <small>box assembly</small>
           </div>
         </section>
 
@@ -101,11 +91,9 @@
           <summary>View &amp; presentation</summary>
           <div class="control-grid toggles">
             <label><input id="dimensions-toggle" type="checkbox" checked /> Dimensions</label>
-            <label><input id="transparent-toggle" type="checkbox" /> Transparent shell</label>
             <label><input id="wireframe-toggle" type="checkbox" /> Wireframe</label>
             <label><input id="engineering-toggle" type="checkbox" checked /> Engineering view</label>
             <label><input id="raw-toggle" type="checkbox" /> Raw materials</label>
-            <label><input id="cnc-toggle" type="checkbox" checked /> CNC placeholder</label>
           </div>
           <label class="field wide-field">
             <span>Explosion amount <output id="explosion-output">65%</output></span>
@@ -123,35 +111,15 @@
         <details open>
           <summary>Primary dimensions</summary>
           <div id="primary-controls" class="control-grid"></div>
-          <p class="calculated">Calculated left / right panel width <strong id="side-width">354 mm</strong></p>
-        </details>
-
-        <details open>
-          <summary>Top slot</summary>
-          <div id="slot-controls" class="control-grid"></div>
-          <div class="edge-distances">
-            <span>Slot edge distances</span>
-            <dl>
-              <div><dt>Left</dt><dd id="edge-left">160 mm</dd></div>
-              <div><dt>Right</dt><dd id="edge-right">160 mm</dd></div>
-              <div><dt>Front</dt><dd id="edge-front">165 mm</dd></div>
-              <div><dt>Rear</dt><dd id="edge-rear">165 mm</dd></div>
-            </dl>
-          </div>
-          <p class="note blue">All four panels are full-height. Cable access is provided by the clearance beneath the cabinet created by the feet.</p>
+          <p class="calculated">Calculated total height <strong id="computed-height">516 mm</strong></p>
+          <p class="calculated">Calculated left / right panel width <strong id="side-width">394 mm</strong></p>
         </details>
 
         <details>
-          <summary>3030 corner structure &amp; feet</summary>
+          <summary>3030 structure &amp; feet</summary>
           <div id="structure-controls" class="control-grid"></div>
           <p class="calculated">3030 post cut length <strong id="profile-length">500 mm</strong></p>
-          <p class="note blue">The panels and posts share the same 500 mm body height. Non-countersunk Dibond panels use M5 × 10 low-profile button head hex socket screws with roll-in T-nuts. The post center bores are tapped M8 × 24 mm at both ends for the countersunk top screws and M8 feet; no end brackets are used.</p>
-        </details>
-
-        <details>
-          <summary>CNC load placeholder</summary>
-          <div id="cnc-controls" class="control-grid"></div>
-          <p class="note blue">Blue envelope only · default 420 × 360 × 180 mm · maximum design load 30–40 lb (13.6–18.1 kg)</p>
+          <p class="note blue">Panels and posts use the configured extrusion length. Non-countersunk side panels attach with M5 × 10 low-profile button head hex socket screws and roll-in T-nuts. The post center bores are tapped M8 × 24 mm at both ends for the countersunk top screws and M8 feet.</p>
         </details>
 
         <details open>
@@ -169,10 +137,10 @@
             </table>
           </div>
           <label class="field wide-field compact">
-            <span>3 mm ACM areal mass</span>
+            <span>ACM panel areal mass</span>
             <span class="unit-input"><input id="acm-density" type="number" min="2" max="8" step="0.1" value="3.8" /><i>kg/m²</i></span>
           </label>
-          <button id="download-json" class="download">Download live model JSON</button>
+          <button id="download-json" class="download">Download current model JSON</button>
           <button id="download-dxf" class="download secondary-download">Export 3 DXF fabrication files</button>
           <button id="download-eps" class="download secondary-download">Export 3 EPS fabrication files</button>
         </details>
@@ -184,10 +152,10 @@
             <li>One M8 × 20 countersunk screw engages 14 mm in each M8 × 24 mm upper post tap.</li>
             <li>The non-countersunk Dibond panels use M5 × 10 low-profile button head hex socket screws with roll-in T-nuts.</li>
             <li>Each M8 foot stud threads directly into the M8 × 24 mm lower post tap.</li>
-            <li>All four ACM panels and all four 3030 posts are 500 mm tall.</li>
-            <li>The 10 mm feet provide cable clearance below the full-height panels.</li>
+            <li>All four ACM panels and all four 3030 posts share the configured extrusion length.</li>
+            <li>Feet are packed inside the extra-parts box in the packed view.</li>
             <li>Only the panel fasteners use roll-in T-nuts in the post slots.</li>
-            <li>Center-bore tap compatibility, thread engagement, plate deflection, and T-nut capacity require validation.</li>
+            <li>Center-bore tap compatibility, thread engagement, top-plate loading, and T-nut capacity require validation.</li>
             <li>This model is a design visualization, not certified structural analysis.</li>
           </ul>
         </details>
