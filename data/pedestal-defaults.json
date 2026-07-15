@@ -1,0 +1,123 @@
+{
+  "project": "Blind Self Portrait — flat-pack pedestal",
+  "revision": "1.5-v2-eps-export",
+  "units": "mm",
+  "coordinateSystem": {
+    "x": "width",
+    "y": "vertical",
+    "z": "depth",
+    "origin": "center of pedestal floor"
+  },
+  "targets": {
+    "assembled": { "width": 420, "depth": 360, "height": 516 },
+    "packedFootprint": { "width": 430, "height": 500 },
+    "aspirationalPackedThickness": 25
+  },
+  "parameters": {
+    "width": 420,
+    "depth": 360,
+    "height": 516,
+    "topThickness": 6,
+    "panelThickness": 3,
+    "slotWidth": 40,
+    "slotLength": 150,
+    "slotRadius": 20,
+    "slotX": 42,
+    "slotZ": 0,
+    "profileSize": 30,
+    "profileLinearMassKgM": 0.9,
+    "footHeight": 10,
+    "cncPlaceholder": { "width": 420, "depth": 360, "height": 180, "appearance": "blue bounding box only", "maximumDesignLoadLb": "30–40" },
+    "acmArealMassKgM2": 3.8
+  },
+  "configuration": {
+    "cornerStructure": "four vertical 3030 T-slot posts",
+    "cableAccess": "10 mm continuous clearance below full-height panels",
+    "slotReference": "box/v2/dxf/blind-self-portrait_top-plate-modified-again.dxf — blue spline",
+    "extrusionFastening": "M5 roll-in T-nuts with M5 × 10 low-profile button head hex socket screws for panels; post center bores tapped M8 × 24 mm at both ends",
+    "panelAttachment": "32 M5 × 10 low-profile button head hex socket screws through non-countersunk 3 mm ACM panels into roll-in T-nuts",
+    "topAttachment": "four M8 × 20 countersunk screws; 14 mm nominal engagement in M8 × 24 mm upper post taps",
+    "footAttachment": "four M8 foot studs directly into M8 × 24 mm lower post taps",
+    "loadPath": "CNC → top plate → square-cut 3030 post ends → M8 feet → floor"
+  },
+  "derived": {
+    "topUpperY": 516,
+    "topLowerY": 510,
+    "bodyBottomY": 10,
+    "bodyHeight": 500,
+    "cornerPosts": {
+      "quantity": 4,
+      "profile": "30 × 30",
+      "bottomY": 10,
+      "topY": 510,
+      "length": 500,
+      "linearMassKgM": 0.9,
+      "centerBoreThread": "M8 depth 24 mm both ends"
+    },
+    "frontRearPanel": { "width": 420, "height": 500, "thickness": 3, "m5ClearanceHoles": 8 },
+    "leftRightPanel": { "width": 354, "height": 500, "thickness": 3, "m5ClearanceHoles": 8 },
+    "topPlate": { "width": 420, "depth": 360, "thickness": 6, "m8ClearanceHoles": 4, "m8ClearanceDiameter": 9, "m8CountersunkHoles": 4, "countersunkScrew": "M8 × 20", "nominalThreadEngagement": 14, "specifiedTapDepth": 24, "slot": { "width": 40, "length": 150, "cornerRadius": 20, "centerX": 42, "centerZ": 0 } },
+    "slotEdgeDistances": { "left": 232, "right": 148, "front": 105, "rear": 105 },
+    "heightStack": { "feet": 10, "body": 500, "top": 6, "total": 516 }
+  },
+  "packingComparisons": [
+    {
+      "name": "A — four 3030 posts on panel stack",
+      "width": 420,
+      "height": 500,
+      "thickness": 48,
+      "footprintPass": true,
+      "thicknessPass": false
+    },
+    {
+      "name": "B — four 3030 posts beside panel stack",
+      "width": 450,
+      "height": 500,
+      "thickness": 120,
+      "footprintPass": false,
+      "thicknessPass": false
+    }
+  ],
+  "packedHardwarePouch": {
+    "width": 100,
+    "height": 80,
+    "thickness": 18,
+    "contents": "32 roll-in T-nuts, panel screws, top screws, and small service tools"
+  },
+  "dxfExports": [
+    { "filename": "blind-self-portrait_top-plate.dxf", "contents": "outer contour, rounded slot, four Ø9 mm M8 clearance holes" },
+    { "filename": "blind-self-portrait_short-side.dxf", "contents": "354 × 500 mm rectangular outline and eight M5 clearance holes" },
+    { "filename": "blind-self-portrait_long-side.dxf", "contents": "420 × 500 mm rectangular outline and eight M5 clearance holes" }
+  ],
+  "epsExports": [
+    { "filename": "blind-self-portrait_top-plate.eps", "contents": "outer contour, rounded slot, four Ø9 mm M8 clearance holes" },
+    { "filename": "blind-self-portrait_short-side.eps", "contents": "354 × 500 mm rectangular outline and eight M5 clearance holes" },
+    { "filename": "blind-self-portrait_long-side.eps", "contents": "420 × 500 mm rectangular outline and eight M5 clearance holes" }
+  ],
+  "densities": {
+    "aluminumKgM3": 2700,
+    "acmKgM2At3mm": 3.8
+  },
+  "bom": [
+    { "partName": "Load-bearing top plate", "quantity": 1, "material": "6061 aluminum", "dimensions": "420 × 360 × 6 mm", "estimatedVolumeMm3": 871733.4, "estimatedWeightKg": 2.3537 },
+    { "partName": "Front / rear panels", "quantity": 2, "material": "3 mm ACM, 3.8 kg/m²", "dimensions": "420 × 500 × 3 mm", "estimatedVolumeMm3": 1260000, "estimatedWeightKg": 1.596 },
+    { "partName": "Left / right panels", "quantity": 2, "material": "3 mm ACM, full height", "dimensions": "354 × 500 × 3 mm", "estimatedVolumeMm3": 1062000, "estimatedWeightKg": 1.3452 },
+    { "partName": "3030 vertical T-slot posts", "quantity": 4, "material": "Aluminum extrusion, 0.9 kg/m, M8 tapped both ends", "dimensions": "30 × 30 × 500 mm, M8 depth 24 both ends", "estimatedVolumeMm3": 666666.7, "estimatedWeightKg": 1.8 },
+    { "partName": "Roll-in T-nuts", "quantity": 32, "material": "Zinc-plated steel, M5", "dimensions": "Panel fasteners only", "estimatedVolumeMm3": 18240, "estimatedWeightKg": 0.144 },
+    { "partName": "Panel M5 screws", "quantity": 32, "material": "Steel", "dimensions": "M5 × 10 low-profile button head hex socket, four per panel edge", "estimatedVolumeMm3": 24320, "estimatedWeightKg": 0.128 },
+    { "partName": "Top M8 screws", "quantity": 4, "material": "Steel", "dimensions": "M8 × 20 countersunk, 14 mm nominal engagement", "estimatedVolumeMm3": 7200, "estimatedWeightKg": 0.056 },
+    { "partName": "Threaded rubber feet", "quantity": 4, "material": "Rubber + steel M8 stud", "dimensions": "diameter 22 × 10 mm, direct into lower post tap", "estimatedVolumeMm3": 15205.3, "estimatedWeightKg": 0.06 }
+  ],
+  "totalEstimatedPedestalWeightKg": 7.4829,
+  "warnings": [
+    "The 48 mm on-stack pack exceeds the 25 mm thickness aspiration.",
+    "The 450 × 500 × 120 mm beside-stack arrangement exceeds both footprint width and thickness targets.",
+    "Four M5 × 10 low-profile button head hex socket screws per panel edge give approximately 135.3 mm vertical row spacing; ACM bearing and shell racking require a proof test.",
+    "Confirm each post has the specified M8 × 24 mm tap at both ends and that M8 × 20 clamps without bottoming.",
+    "Confirm the selected M8 foot-stud length cannot bottom in the 24 mm lower tap before the rubber foot seats.",
+    "Post-end squareness and coplanarity control whether the top plate bears evenly on all four posts.",
+    "Top-plate deflection under the actual CNC foot locations and dynamic load remains unverified.",
+    "Protective packing material is excluded."
+  ],
+  "disclaimer": "Design visualization only; not certified structural analysis."
+}

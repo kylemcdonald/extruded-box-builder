@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_1" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 85.04 85.04">
+  <!-- Generator: Adobe Illustrator 30.6.0, SVG Export Plug-In . SVG Version: 2.1.4 Build 109)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: #fff;
+      }
+    </style>
+  </defs>
+  <g id="ARC">
+    <path d="M0,31.18h5.67v-12.05h9.46l10.39,10.39v26l-10.39,10.39H5.67v-12.05H0v25.51c0,3.13,2.54,5.67,5.67,5.67h25.51v-5.67h-12.05v-9.46l10.39-10.39h26l10.39,10.39v9.46h-12.05v5.67h25.51c3.13,0,5.67-2.54,5.67-5.67v-25.51h-5.67v12.05h-9.46l-10.39-10.39v-26l10.39-10.39h9.46v12.05h5.67V5.67c0-3.13-2.54-5.67-5.67-5.67h-25.51v5.67h12.05v9.46l-10.39,10.39h-26l-10.39-10.39V5.67h12.05V0H5.67C2.54,0,0,2.54,0,5.67v25.51Z"/>
+  </g>
+  <g id="CIRCLE">
+    <circle class="st0" cx="75.4" cy="75.4" r="5.95"/>
+  </g>
+  <g id="CIRCLE1" data-name="CIRCLE">
+    <circle class="st0" cx="42.52" cy="42.52" r="9.64"/>
+  </g>
+  <g id="CIRCLE2" data-name="CIRCLE">
+    <circle class="st0" cx="9.64" cy="9.64" r="5.95"/>
+  </g>
+  <g id="CIRCLE3" data-name="CIRCLE">
+    <circle class="st0" cx="75.4" cy="9.64" r="5.95"/>
+  </g>
+  <g id="CIRCLE4" data-name="CIRCLE">
+    <circle class="st0" cx="9.64" cy="75.4" r="5.95"/>
+  </g>
+</svg>
